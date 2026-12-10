@@ -298,6 +298,7 @@ class SandboxAPI:
         *,
         cpu: int | None = None,
         disk_gb: int | None = None,
+        egress: str | None = None,
         env: dict[str, str] | None = None,
         expires_at: datetime | None = None,
         idempotency_key: str | None = None,
@@ -345,6 +346,11 @@ class SandboxAPI:
         does not allow fails the host: it goes to ``"error"`` with the reason
         in ``last_error``.
 
+        ``egress="public"`` puts the host where it reaches public addresses
+        only; omit it, or pass ``"all"``, for no limit. Only the docker
+        provider offers it; another provider raises
+        :class:`SandboxResponseError` (400).
+
         Lease: omit ``expires_at`` for the service's default lease, pass a
         ``datetime`` for an explicit expiry, or pass ``permanent=True`` for
         a host the janitor never reaps.
@@ -361,6 +367,8 @@ class SandboxAPI:
             payload["cpu"] = cpu
         if disk_gb is not None:
             payload["disk_gb"] = disk_gb
+        if egress is not None:
+            payload["egress"] = egress
         if env is not None:
             payload["env"] = env
         if expires_at:
