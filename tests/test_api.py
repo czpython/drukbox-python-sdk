@@ -192,6 +192,7 @@ async def test_create_host_omits_image_and_env_when_unset(api: SandboxAPI):
     assert "disk_gb" not in body
     assert "cpu" not in body
     assert "memory_gb" not in body
+    assert "egress" not in body
     assert "template" not in body
     assert "Idempotency-Key" not in route.calls.last.request.headers
 
@@ -260,6 +261,18 @@ async def test_create_host_sends_only_the_size_it_is_given(api: SandboxAPI):
     body = route.calls.last.request.content.decode()
     assert '"cpu":4' in body
     assert "memory_gb" not in body
+
+
+@respx.mock
+async def test_create_host_sends_egress_when_set(api: SandboxAPI):
+    route = respx.post(f"{BASE_URL}/hosts").mock(
+        return_value=httpx.Response(201, json=_host_payload()),
+    )
+
+    await api.create_host(egress="public")
+
+    body = route.calls.last.request.content.decode()
+    assert '"egress":"public"' in body
 
 
 @respx.mock
