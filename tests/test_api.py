@@ -89,6 +89,7 @@ def _host_payload(**overrides: Any) -> dict[str, Any]:
         "image": "ghcr.io/drukbox/sandbox:test",
         "instance_type": None,
         "disk_gb": None,
+        "egress": "all",
         "external_ssh_host": "203.0.113.42",
         "external_ssh_port": 22,
         "ssh_username": "exedev",
@@ -266,13 +267,14 @@ async def test_create_host_sends_only_the_size_it_is_given(api: SandboxAPI):
 @respx.mock
 async def test_create_host_sends_egress_when_set(api: SandboxAPI):
     route = respx.post(f"{BASE_URL}/hosts").mock(
-        return_value=httpx.Response(201, json=_host_payload()),
+        return_value=httpx.Response(201, json=_host_payload(egress="public")),
     )
 
-    await api.create_host(egress="public")
+    host = await api.create_host(egress="public")
 
     body = route.calls.last.request.content.decode()
     assert '"egress":"public"' in body
+    assert host.egress == "public"
 
 
 @respx.mock
