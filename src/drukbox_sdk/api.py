@@ -90,6 +90,8 @@ class SandboxHost:
     ``service_account`` names the service account that created or claimed
     the host, ``"admin"`` for an admin key, or None for an unclaimed warm
     host.
+
+    ``egress`` is ``"all"`` or ``"public"``: where the host's network reaches.
     """
 
     id: str
@@ -100,6 +102,7 @@ class SandboxHost:
     image: str
     instance_type: str | None
     disk_gb: int | None
+    egress: str
     external_ssh_host: str
     external_ssh_port: int
     ssh_username: str
