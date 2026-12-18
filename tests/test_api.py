@@ -31,6 +31,7 @@ from drukbox_sdk import (
     SandboxCapacityError,
     SandboxConflictError,
     SandboxNotFoundError,
+    SandboxProviderUnavailableError,
     SandboxProvisioningError,
     SandboxResponseError,
     SandboxUnavailableError,
@@ -885,6 +886,27 @@ async def test_capacity_503_raises_sandbox_capacity_error(api: SandboxAPI):
         await api.create_host()
 
     assert isinstance(exc_info.value, SandboxUnavailableError)
+    assert exc_info.value.retry_after == 30
+
+
+@respx.mock
+async def test_provider_unavailable_503_raises_sandbox_provider_unavailable_error(
+    api: SandboxAPI,
+):
+    respx.post(f"{BASE_URL}/hosts").mock(
+        return_value=httpx.Response(
+            503,
+            json={
+                "detail": "exe.dev API request failed with status 502",
+                "error_code": "PROVIDER_UNAVAILABLE",
+            },
+            headers={"Retry-After": "30"},
+        ),
+    )
+
+    with pytest.raises(SandboxProviderUnavailableError) as exc_info:
+        await api.create_host()
+
     assert exc_info.value.retry_after == 30
 
 

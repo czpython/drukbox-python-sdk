@@ -46,8 +46,9 @@ finally:
 few minutes worst case. The SDK's default `timeout` (300s) covers this. Pass
 an `idempotency_key` for retry safety: a retry with the same key after a
 successful provision returns the original host instead of creating a duplicate.
-A provider at its host limit raises `SandboxCapacityError`, a
-`SandboxUnavailableError` whose `retry_after` gives the seconds to wait.
+A provider at its host limit raises `SandboxCapacityError`, and a provider
+that is unavailable for a moment raises `SandboxProviderUnavailableError`. Both
+are a `SandboxUnavailableError` whose `retry_after` gives the seconds to wait.
 
 `SandboxAPI.from_env(prefix="SANDBOX_")` reads
 `SANDBOX_SERVICE_URL`, `SANDBOX_SERVICE_TOKEN`, and optional
@@ -66,7 +67,9 @@ Public exports live in `drukbox_sdk`:
 - `DoctorReport` and `DoctorCheck`
 - `HTTPProxy` and `HTTPProxyAttachment`
 - `SandboxAPIError` and typed subclasses for auth, not found, conflict,
-  unavailable, and unclassified response errors
+  provisioning, validation, and unclassified response errors
+- `SandboxUnavailableError` and its subclasses `SandboxCapacityError` and
+  `SandboxProviderUnavailableError`
 
 Supported host operations:
 
