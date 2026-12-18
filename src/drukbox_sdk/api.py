@@ -50,6 +50,7 @@ from .exceptions import (
     SandboxCapacityError,
     SandboxConflictError,
     SandboxNotFoundError,
+    SandboxProviderUnavailableError,
     SandboxProvisioningError,
     SandboxResponseError,
     SandboxUnavailableError,
@@ -318,9 +319,12 @@ class SandboxAPI:
         The service provisions inline; this call blocks until the host
         is ``active`` (~10-30s typical, up to a few minutes in the worst
         case). Raises :class:`SandboxProvisioningError` if the service
-        reaches its own provisioning failure (502); raises
-        :class:`SandboxResponseError` on transport failure or unexpected
-        status.
+        reaches its own provisioning failure (502). Raises
+        :class:`SandboxCapacityError` when the provider is at its host
+        limit, and :class:`SandboxProviderUnavailableError` when it is
+        unavailable for a moment: wait ``retry_after`` seconds and ask
+        again. Raises :class:`SandboxUnavailableError` on transport
+        failure, and :class:`SandboxResponseError` on an unexpected status.
 
         ``idempotency_key`` is sent as the service's ``Idempotency-Key``
         header. Useful for retry safety on flaky networks — a retry with
@@ -649,6 +653,11 @@ class SandboxAPI:
             if json_response.get("error_code") == "CAPACITY":
                 raise SandboxCapacityError(
                     json_response.get("detail", "provider at host limit"),
+                    retry_after=int(response.headers["Retry-After"]),
+                )
+            if json_response.get("error_code") == "PROVIDER_UNAVAILABLE":
+                raise SandboxProviderUnavailableError(
+                    json_response.get("detail", "provider unavailable"),
                     retry_after=int(response.headers["Retry-After"]),
                 )
             raise SandboxUnavailableError(json_response.get("detail", "service unavailable"))
