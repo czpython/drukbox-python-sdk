@@ -5,6 +5,7 @@ detail and may change without notice.
 """
 
 from .api import (
+    DeletedSandboxHost,
     DoctorCheck,
     DoctorReport,
     HTTPProxy,
@@ -30,6 +31,7 @@ from .exceptions import (
 )
 
 __all__ = [
+    "DeletedSandboxHost",
     "DoctorCheck",
     "DoctorReport",
     "HTTPProxy",

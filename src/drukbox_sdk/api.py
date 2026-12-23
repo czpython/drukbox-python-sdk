@@ -118,6 +118,31 @@ class SandboxHost:
     expires_at: str | None
 
 
+@dataclass(frozen=True)
+class DeletedSandboxHost:
+    """What a deleted host was and how long it ran.
+
+    ``labels`` are the pairs that ``create_host`` gave. ``claimed_at`` is
+    when a service account took the host from the warm pool, or None for a
+    host that Drukbox made for its caller. A warm host that nobody claimed
+    has no ``service_account`` and no ``claimed_at``, and only an admin key
+    lists it. The service keeps the record for its
+    ``HOST_DELETED_RETENTION_DAYS``, 30 by default, after the delete.
+    """
+
+    id: str
+    service_account: str | None
+    provider: str
+    labels: dict[str, str]
+    instance_type: str | None
+    cpu: int | None
+    memory_gb: int | None
+    created_at: str
+    activated_at: str | None
+    claimed_at: str | None
+    deleted_at: str
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Service:
     """The custom service fields of a secret. None is unset. An empty
@@ -308,6 +333,7 @@ class SandboxAPI:
         idempotency_key: str | None = None,
         image: str | None = None,
         instance_type: str | None = None,
+        labels: dict[str, str] | None = None,
         memory_gb: int | None = None,
         permanent: bool = False,
         provider: str | None = None,
@@ -364,6 +390,12 @@ class SandboxAPI:
 
         ``secrets`` maps a service name to a :class:`Secret` or an
         :class:`Issuer`. The response carries no secret.
+
+        ``labels`` are up to 16 pairs of strings, each at most 255
+        characters, that say what the host is for. The service stores them
+        and reads none. :meth:`list_deleted_hosts` returns them, and the host
+        record does not. A service that has no ``GET /hosts/deleted`` ignores
+        them.
         """
 
         if expires_at and permanent:
@@ -387,6 +419,8 @@ class SandboxAPI:
             payload["image"] = image
         if instance_type is not None:
             payload["instance_type"] = instance_type
+        if labels:
+            payload["labels"] = labels
         if memory_gb is not None:
             payload["memory_gb"] = memory_gb
         if provider is not None:
@@ -422,6 +456,26 @@ class SandboxAPI:
     async def list_hosts(self) -> list[SandboxHost]:
         data = await self._request("GET", "/hosts")
         return [SandboxHost(**item) for item in data]
+
+    async def list_deleted_hosts(
+        self, *, since: datetime, until: datetime
+    ) -> list[DeletedSandboxHost]:
+        """The hosts deleted at or after ``since`` and before ``until``, oldest
+        first. Each time needs a timezone. A service account token lists only
+        its own hosts.
+
+        The service removes a record ``HOST_DELETED_RETENTION_DAYS`` after
+        the delete, so a window that starts before that returns only the
+        records that are left. A service that has no ``GET /hosts/deleted``
+        answers with :class:`SandboxValidationError`.
+        """
+
+        data = await self._request(
+            "GET",
+            "/hosts/deleted",
+            params={"since": since.isoformat(), "until": until.isoformat()},
+        )
+        return [DeletedSandboxHost(**item) for item in data]
 
     async def renew_host(
         self,
@@ -609,6 +663,7 @@ class SandboxAPI:
         *,
         headers: dict[str, str] | None = None,
         json: dict[str, Any] | None = None,
+        params: dict[str, str] | None = None,
     ) -> Any:
         client = await self._get_client()
         request_headers = {
@@ -623,6 +678,7 @@ class SandboxAPI:
                 method,
                 f"{self.base_url}{path}",
                 json=json,
+                params=params,
                 headers=request_headers,
                 timeout=self.timeout,
             )

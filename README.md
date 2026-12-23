@@ -60,6 +60,7 @@ Public exports live in `drukbox_sdk`:
 
 - `SandboxAPI`
 - `SandboxHost`
+- `DeletedSandboxHost`
 - `SandboxTemplate`
 - `Secret`
 - `Issuer`
@@ -77,6 +78,7 @@ Supported host operations:
 - `get_host`
 - `attach`
 - `list_hosts`
+- `list_deleted_hosts`
 - `renew_host`
 - `delete_host`
 - `refresh_secret`
@@ -85,13 +87,24 @@ Supported host operations:
 
 `create_host` supports the service's optional `image`, `env`, `expires_at`,
 `permanent`, `provider`, `instance_type`, `disk_gb`, `cpu`, `memory_gb`, `egress`, `template`,
-`secrets`, and `Idempotency-Key` inputs. `instance_type` (provider-native size, e.g.
+`secrets`, `labels`, and `Idempotency-Key` inputs. `instance_type` (provider-native size, e.g.
 `t3.xlarge` / `cx33`) and `disk_gb` pin the VM shape; omit either for the
 provider default. `cpu` (vCPUs) and `memory_gb` size the VM by what it needs, on a
 provider that can. `egress="public"` keeps the host to public addresses, on the
 docker provider only. Omit `expires_at` for the default lease, pass a datetime for
 an explicit expiry, or pass `permanent=True` for a never-reaped host.
 `template` accepts a template ID. An explicit `image` wins over it.
+
+`labels` are up to 16 pairs of strings, each at most 255 characters, that say
+what the host is for. The service keeps the record of a deleted host for its
+`HOST_DELETED_RETENTION_DAYS`, 30 by default.
+`list_deleted_hosts(since=..., until=...)` returns the hosts deleted in that
+window, each with its labels, its size, and when it was created, activated,
+claimed, and deleted. With an admin key the list also has each warm host that
+nobody claimed. These have no `service_account`.
+
+Both need a Drukbox that has `GET /hosts/deleted`. An older Drukbox ignores
+`labels`, and `list_deleted_hosts` raises `SandboxValidationError` there.
 
 `secrets` gives the box credentials it never sees. Each entry is a `Secret`,
 a value the caller holds, or an `Issuer`, a URL Drukbox fetches the value

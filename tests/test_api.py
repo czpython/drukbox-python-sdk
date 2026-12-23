@@ -23,6 +23,7 @@ import pytest
 import respx
 
 from drukbox_sdk import (
+    DeletedSandboxHost,
     HTTPProxy,
     HTTPProxyAttachment,
     Issuer,
@@ -250,6 +251,50 @@ async def test_create_host_sends_cpu_and_memory_when_set(api: SandboxAPI):
     body = route.calls.last.request.content.decode()
     assert '"cpu":8' in body
     assert '"memory_gb":16' in body
+
+
+@respx.mock
+async def test_create_host_sends_labels_when_set(api: SandboxAPI):
+    route = respx.post(f"{BASE_URL}/hosts").mock(
+        return_value=httpx.Response(201, json=_host_payload()),
+    )
+
+    await api.create_host(labels={"machine": "large"})
+    await api.create_host()
+
+    first, second = (json.loads(call.request.content) for call in route.calls)
+    assert first == {"labels": {"machine": "large"}}
+    assert second == {}
+
+
+@respx.mock
+async def test_list_deleted_hosts_sends_the_window_and_parses_each_record(api: SandboxAPI):
+    record = {
+        "id": str(uuid4()),
+        "service_account": "druks-eu",
+        "provider": "exe",
+        "labels": {"machine": "large"},
+        "instance_type": None,
+        "cpu": 8,
+        "memory_gb": 16,
+        "created_at": "2026-01-01T00:00:00Z",
+        "activated_at": "2026-01-01T00:00:20Z",
+        "claimed_at": None,
+        "deleted_at": "2026-01-01T01:00:00Z",
+    }
+    route = respx.get(f"{BASE_URL}/hosts/deleted").mock(
+        return_value=httpx.Response(200, json=[record]),
+    )
+    since = datetime(2026, 1, 1, tzinfo=UTC)
+    until = datetime(2026, 1, 2, tzinfo=UTC)
+
+    hosts = await api.list_deleted_hosts(since=since, until=until)
+
+    assert hosts == [DeletedSandboxHost(**record)]
+    assert dict(route.calls.last.request.url.params) == {
+        "since": "2026-01-01T00:00:00+00:00",
+        "until": "2026-01-02T00:00:00+00:00",
+    }
 
 
 @respx.mock
