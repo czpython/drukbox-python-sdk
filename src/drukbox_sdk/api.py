@@ -39,7 +39,7 @@ For env-backed config use :meth:`SandboxAPI.from_env`.
 import asyncio
 import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Self
 
@@ -188,6 +188,31 @@ class Issuer(_Service):
 
 
 @dataclass(frozen=True)
+class Service:
+    """The one command that a host runs in place of sshd, and its HTTP port.
+
+    ``command`` replaces the command of the image, and listens on ``port`` on
+    all addresses of the container. The host is ``active`` when a GET to
+    ``health_path`` answers 200.
+    """
+
+    command: list[str]
+    port: int
+    health_path: str
+
+
+@dataclass(frozen=True)
+class PublishedService(Service):
+    """The service of a host, and the address where its port is published.
+
+    ``http_host`` and ``http_port`` are None for a host that has no VM yet.
+    """
+
+    http_host: str | None
+    http_port: int | None
+
+
+@dataclass(frozen=True)
 class SandboxTemplate:
     """Snapshot of a reusable sandbox template as returned by the service.
 
@@ -325,6 +350,7 @@ class SandboxAPI:
     async def create_host(
         self,
         *,
+        accepts_secrets: bool = False,
         cpu: int | None = None,
         disk_gb: int | None = None,
         egress: str | None = None,
@@ -338,6 +364,7 @@ class SandboxAPI:
         permanent: bool = False,
         provider: str | None = None,
         secrets: dict[str, Secret | Issuer] | None = None,
+        service: Service | None = None,
         template: uuid.UUID | str | None = None,
     ) -> SandboxHost:
         """Provision a new host.
@@ -391,6 +418,19 @@ class SandboxAPI:
         ``secrets`` maps a service name to a :class:`Secret` or an
         :class:`Issuer`. The response carries no secret.
 
+        ``accepts_secrets=True`` starts the host with the variables of the
+        secrets proxy, with or without ``secrets``, so :meth:`add_secrets` can
+        give it more while it runs.
+
+        ``service`` makes a host that runs one command with an HTTP port and
+        has no SSH. It needs an ``image``, and only the docker provider offers
+        it; another provider raises :class:`SandboxResponseError` (400).
+        :meth:`get_service` returns the address of the port. A service that
+        does not get ready raises :class:`SandboxProvisioningError`.
+
+        A Drukbox that has no ``GET /hosts/{id}/service`` ignores
+        ``accepts_secrets`` and ``service``, and makes a normal sandbox.
+
         ``labels`` are up to 16 pairs of strings, each at most 255
         characters, that say what the host is for. The service stores them
         and reads none. :meth:`list_deleted_hosts` returns them, and the host
@@ -402,6 +442,8 @@ class SandboxAPI:
             raise ValueError("a permanent host cannot carry an expires_at")
 
         payload: dict[str, Any] = {}
+        if accepts_secrets:
+            payload["accepts_secrets"] = True
         if cpu is not None:
             payload["cpu"] = cpu
         if disk_gb is not None:
@@ -427,6 +469,8 @@ class SandboxAPI:
             payload["provider"] = provider
         if secrets:
             payload["secrets"] = {name: entry.entry() for name, entry in secrets.items()}
+        if service is not None:
+            payload["service"] = asdict(service)
         if template is not None:
             payload["template"] = str(template)
 
@@ -452,6 +496,16 @@ class SandboxAPI:
         """
 
         return await self.get_host(host_id)
+
+    async def get_service(self, host_id: uuid.UUID | str) -> PublishedService:
+        """The service of a host, and the address where its port is published.
+
+        Raises :class:`SandboxNotFoundError` for an unknown host and for a
+        host that runs no service.
+        """
+
+        data = await self._request("GET", f"/hosts/{host_id}/service")
+        return PublishedService(**data)
 
     async def list_hosts(self) -> list[SandboxHost]:
         data = await self._request("GET", "/hosts")
@@ -502,6 +556,28 @@ class SandboxAPI:
 
     async def delete_host(self, host_id: uuid.UUID | str) -> None:
         await self._request("DELETE", f"/hosts/{host_id}")
+
+    async def add_secrets(
+        self, host_id: uuid.UUID | str, secrets: dict[str, Secret | Issuer]
+    ) -> dict[str, str]:
+        """Add secrets to a running host and return the placeholder of each name.
+
+        The host must be made with ``accepts_secrets=True``. Nothing changes
+        in the host: the caller carries each placeholder to the code there.
+        The service adds all the secrets or none.
+
+        The service returns a placeholder once. When the answer is lost, add
+        the secret again under a new name.
+
+        Raises :class:`SandboxNotFoundError` for an unknown host, and
+        :class:`SandboxConflictError` with the ``error_code``
+        ``SECRETS_NOT_ACCEPTED`` for a host made without ``accepts_secrets``,
+        ``SECRET_EXISTS`` for a name that the host already holds, and
+        ``HOST_STATE`` for a host that is not ``active``.
+        """
+
+        payload = {"secrets": {name: entry.entry() for name, entry in secrets.items()}}
+        return await self._request("POST", f"/hosts/{host_id}/secrets", json=payload)
 
     async def refresh_secret(self, host_id: uuid.UUID | str, service: str) -> None:
         """Make the service forget the current value of ``service`` on the
@@ -700,7 +776,10 @@ class SandboxAPI:
             raise SandboxNotFoundError(json_response.get("detail", "not found"))
 
         if response.status_code == 409:
-            raise SandboxConflictError(json_response.get("detail", "conflict"))
+            raise SandboxConflictError(
+                json_response.get("detail", "conflict"),
+                error_code=json_response.get("error_code"),
+            )
 
         if response.status_code == 502:
             raise SandboxProvisioningError(json_response.get("detail", "provisioning failed"))

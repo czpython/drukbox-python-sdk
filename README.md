@@ -64,6 +64,7 @@ Public exports live in `drukbox_sdk`:
 - `SandboxTemplate`
 - `Secret`
 - `Issuer`
+- `Service` and `PublishedService`
 - `ServiceAccount`
 - `DoctorReport` and `DoctorCheck`
 - `HTTPProxy` and `HTTPProxyAttachment`
@@ -76,18 +77,20 @@ Supported host operations:
 
 - `create_host`
 - `get_host`
+- `get_service`
 - `attach`
 - `list_hosts`
 - `list_deleted_hosts`
 - `renew_host`
 - `delete_host`
+- `add_secrets`
 - `refresh_secret`
 - `doctor`
 - `aclose`
 
 `create_host` supports the service's optional `image`, `env`, `expires_at`,
 `permanent`, `provider`, `instance_type`, `disk_gb`, `cpu`, `memory_gb`, `egress`, `template`,
-`secrets`, `labels`, and `Idempotency-Key` inputs. `instance_type` (provider-native size, e.g.
+`secrets`, `accepts_secrets`, `service`, `labels`, and `Idempotency-Key` inputs. `instance_type` (provider-native size, e.g.
 `t3.xlarge` / `cx33`) and `disk_gb` pin the VM shape; omit either for the
 provider default. `cpu` (vCPUs) and `memory_gb` size the VM by what it needs, on a
 provider that can. `egress="public"` keeps the host to public addresses, on the
@@ -131,6 +134,40 @@ host = await sandbox.create_host(
 The response carries no secret. A service name Drukbox does not know raises
 `SandboxValidationError`. A deployment without the secrets proxy raises
 `SandboxConflictError`.
+
+A host made with `accepts_secrets=True` can get more secrets while it runs.
+`add_secrets` returns the placeholder of each name, and the caller carries it to
+the code in the host. The service returns a placeholder once: when the answer is
+lost, add the secret under a new name. The `error_code` of a
+`SandboxConflictError` tells `SECRET_EXISTS` from `SECRETS_NOT_ACCEPTED` and
+`HOST_STATE`.
+
+```python
+placeholders = await sandbox.add_secrets(host.id, {"openai": Secret("sk-...")})
+```
+
+`service` makes a host that runs one command with an HTTP port and has no SSH.
+It needs an `image`, and only the docker provider offers it. `get_service`
+returns the address where the port is published:
+
+```python
+from drukbox_sdk import Service
+
+host = await sandbox.create_host(
+    image="ghcr.io/example/app:1.2.0",
+    service=Service(
+        command=["app", "serve", "--host", "0.0.0.0", "--port", "8000"],
+        port=8000,
+        health_path="/health",
+    ),
+)
+service = await sandbox.get_service(host.id)
+url = f"http://{service.http_host}:{service.http_port}"
+```
+
+`accepts_secrets` and `service` need a Drukbox that has
+`GET /hosts/{id}/service`. An older Drukbox ignores them and makes a normal
+sandbox, and `get_service` and `add_secrets` raise `SandboxNotFoundError` there.
 
 `renew_host` extends a host's lease via `POST /hosts/{id}/renew`. Omit
 `expires_at` to extend by the service's default TTL; renewal never makes a host

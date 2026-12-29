@@ -63,7 +63,14 @@ class SandboxConflictError(SandboxAPIError):
 
     e.g. a template that is still building, or secrets on a deployment
     without the secrets proxy configured.
+
+    ``error_code`` is the service's code for the conflict, such as
+    ``SECRET_EXISTS``, or None when the answer has none.
     """
+
+    def __init__(self, message: str, error_code: str | None = None) -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 class SandboxProvisioningError(SandboxAPIError):
