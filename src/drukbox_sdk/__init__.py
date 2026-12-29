@@ -11,10 +11,12 @@ from .api import (
     HTTPProxy,
     HTTPProxyAttachment,
     Issuer,
+    PublishedService,
     SandboxAPI,
     SandboxHost,
     SandboxTemplate,
     Secret,
+    Service,
     ServiceAccount,
 )
 from .exceptions import (
@@ -37,6 +39,7 @@ __all__ = [
     "HTTPProxy",
     "HTTPProxyAttachment",
     "Issuer",
+    "PublishedService",
     "SandboxAPI",
     "SandboxAPIError",
     "SandboxAuthError",
@@ -51,5 +54,6 @@ __all__ = [
     "SandboxUnavailableError",
     "SandboxValidationError",
     "Secret",
+    "Service",
     "ServiceAccount",
 ]

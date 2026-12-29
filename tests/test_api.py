@@ -27,6 +27,7 @@ from drukbox_sdk import (
     HTTPProxy,
     HTTPProxyAttachment,
     Issuer,
+    PublishedService,
     SandboxAPI,
     SandboxAuthError,
     SandboxCapacityError,
@@ -38,6 +39,7 @@ from drukbox_sdk import (
     SandboxUnavailableError,
     SandboxValidationError,
     Secret,
+    Service,
     ServiceAccount,
 )
 
@@ -404,6 +406,104 @@ async def test_create_host_omits_secrets_when_unset(api: SandboxAPI):
     await api.create_host()
 
     assert "secrets" not in json.loads(route.calls.last.request.content)
+
+
+@respx.mock
+async def test_create_host_sends_service_and_accepts_secrets_only_when_set(api: SandboxAPI):
+    route = respx.post(f"{BASE_URL}/hosts").mock(
+        return_value=httpx.Response(201, json=_host_payload()),
+    )
+
+    await api.create_host(
+        image="app:1",
+        accepts_secrets=True,
+        service=Service(command=["app", "serve"], port=8000, health_path="/health"),
+    )
+    assert json.loads(route.calls.last.request.content) == {
+        "image": "app:1",
+        "accepts_secrets": True,
+        "service": {"command": ["app", "serve"], "port": 8000, "health_path": "/health"},
+    }
+
+    await api.create_host(image="app:1")
+    assert json.loads(route.calls.last.request.content) == {"image": "app:1"}
+
+
+@respx.mock
+async def test_get_service_returns_the_published_address(api: SandboxAPI):
+    respx.get(f"{BASE_URL}/hosts/h1/service").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "command": ["app", "serve"],
+                "port": 8000,
+                "health_path": "/health",
+                "http_host": "127.0.0.1",
+                "http_port": 49213,
+            },
+        )
+    )
+
+    assert await api.get_service("h1") == PublishedService(
+        command=["app", "serve"],
+        port=8000,
+        health_path="/health",
+        http_host="127.0.0.1",
+        http_port=49213,
+    )
+
+
+@respx.mock
+async def test_add_secrets_posts_the_entries_and_returns_the_placeholders(api: SandboxAPI):
+    route = respx.post(f"{BASE_URL}/hosts/h1/secrets").mock(
+        return_value=httpx.Response(
+            201, json={"mail": "drk.h1.mail.x", "openai": "drk.h1.openai.y"}
+        )
+    )
+
+    placeholders = await api.add_secrets(
+        "h1",
+        {
+            "mail": Issuer(
+                "https://mint.test/mail",
+                {"X-Key": "k"},
+                "45m",
+                host="mail.example.com",
+                auth_variable="MAIL_TOKEN",
+            ),
+            "openai": Secret("sk-real"),
+        },
+    )
+
+    assert placeholders == {"mail": "drk.h1.mail.x", "openai": "drk.h1.openai.y"}
+    assert json.loads(route.calls.last.request.content) == {
+        "secrets": {
+            "mail": {
+                "host": "mail.example.com",
+                "auth_variable": "MAIL_TOKEN",
+                "issuer": {
+                    "url": "https://mint.test/mail",
+                    "headers": {"X-Key": "k"},
+                    "refresh": "45m",
+                },
+            },
+            "openai": {"value": "sk-real"},
+        }
+    }
+
+
+@respx.mock
+async def test_a_conflict_carries_the_error_code_of_the_service(api: SandboxAPI):
+    respx.post(f"{BASE_URL}/hosts/h1/secrets").mock(
+        return_value=httpx.Response(
+            409,
+            json={"detail": "the host already holds: openai", "error_code": "SECRET_EXISTS"},
+        )
+    )
+
+    with pytest.raises(SandboxConflictError, match="already holds") as conflict:
+        await api.add_secrets("h1", {"openai": Secret("sk-real")})
+    assert conflict.value.error_code == "SECRET_EXISTS"
 
 
 @respx.mock
@@ -820,8 +920,9 @@ async def test_409_raises_sandbox_conflict_error(api: SandboxAPI):
         return_value=httpx.Response(409, json={"detail": "host is still provisioning"}),
     )
 
-    with pytest.raises(SandboxConflictError, match="host is still provisioning"):
+    with pytest.raises(SandboxConflictError, match="host is still provisioning") as conflict:
         await api.delete_host(host_id)
+    assert conflict.value.error_code is None
 
 
 @respx.mock
